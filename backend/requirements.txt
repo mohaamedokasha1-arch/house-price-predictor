@@ -1,0 +1,17 @@
+# House Price Prediction API — backend dependencies
+# NOTE: scikit-learn is PINNED to the exact version used to train the model in
+# notebooks/house_price_model.ipynb. joblib .pkl artifacts are only guaranteed
+# to reload with the same sklearn minor version.
+
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+pydantic==2.13.4
+pydantic-settings==2.15.0
+pandas==2.2.3
+numpy==2.3.5
+scikit-learn==1.6.1
+joblib==1.5.3
+
+# Testing
+pytest==9.0.3
+httpx==0.28.1

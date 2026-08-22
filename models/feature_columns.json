@@ -1,0 +1,15 @@
+{
+  "features": [
+    "location",
+    "size",
+    "furnishingstatus",
+    "total_sqft",
+    "carpet_sqft",
+    "floor_number",
+    "total_floors",
+    "bathrooms",
+    "balcony",
+    "car_parking"
+  ],
+  "target": "price"
+}
