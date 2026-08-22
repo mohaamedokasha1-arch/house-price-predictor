@@ -32,7 +32,8 @@ same-origin `/api` path for local proxy/rewrite setups.
 ├── requirements.txt           # root Python auto-detection entrypoint
 ├── railway.json               # Railway API deployment
 ├── render.yaml                # Render API deployment alternative
-└── vercel.json                # Vercel frontend build + SPA routing
+├── api/                       # Vercel POST-preserving /api proxy
+└── vercel.json                # Vercel frontend build + SPA routing (API excluded)
 ```
 
 ## Run locally
@@ -99,12 +100,17 @@ of the current working directory.
 2. Leave **Root Directory** at the repository root (`.`). Do not select
    `frontend/`; the root `vercel.json` already contains the correct monorepo
    install, build, and output paths.
-3. Add this environment variable for **Production**, **Preview**, and
+3. Add these environment variables for **Production**, **Preview**, and
    **Development**:
 
    ```text
    VITE_API_BASE_URL=https://YOUR-PUBLIC-API-DOMAIN
+   API_BASE_URL=https://YOUR-PUBLIC-API-DOMAIN
    ```
+
+   `VITE_API_BASE_URL` is baked into the browser bundle. `API_BASE_URL` is used
+   by the Vercel `/api/*` proxy so `POST /predict` is forwarded to FastAPI
+   **as POST**. Do not point either variable at the Vercel frontend URL.
 
 4. Click **Deploy**. If the project was already deployed before adding the
    variable, open **Deployments** and redeploy the latest commit.
@@ -115,6 +121,12 @@ of the current working directory.
 `VITE_API_BASE_URL` is embedded by Vite during the build, so changing it in
 Vercel requires a redeploy. Do not set it to `localhost`, and do not include
 `/predict`, `/docs`, or a trailing slash.
+
+The prediction route is **POST-only** (`POST /predict`). A previous Vercel
+catch-all rewrite sent every method, including form `POST`s, to static
+`index.html`, which is why the deployed form returned **405 Method Not Allowed**.
+`/api/*` is now a serverless proxy that preserves the request method; the SPA
+fallback no longer intercepts `/api`, `/predict`, or `/health`.
 
 ### Optional: restrict API CORS
 

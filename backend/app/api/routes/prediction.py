@@ -34,8 +34,9 @@ def root() -> dict:
     }
 
 
-@router.post(
+@router.api_route(
     "/predict",
+    methods=["POST"],
     response_model=PredictionResponse,
     status_code=status.HTTP_200_OK,
     summary="Predict house price",
@@ -43,8 +44,15 @@ def root() -> dict:
         "Predicts the price (in Indian Rupees) of a residential property from "
         "location, size, furnishing status, areas, floor information and "
         "amenities. The model was trained on log1p(price); predictions are "
-        "inverted with np.expm1."
+        "inverted with np.expm1. GET is not allowed (405)."
     ),
+)
+@router.api_route(
+    "/predict/",
+    methods=["POST"],
+    response_model=PredictionResponse,
+    status_code=status.HTTP_200_OK,
+    include_in_schema=False,
 )
 def predict(request: PredictionRequest) -> PredictionResponse:
     """Validate → preprocess → infer → format the prediction response."""
@@ -78,6 +86,7 @@ def predict(request: PredictionRequest) -> PredictionResponse:
 
 
 @router.get("/health", response_model=HealthResponse, summary="Health check")
+@router.get("/health/", response_model=HealthResponse, include_in_schema=False)
 def health() -> HealthResponse:
     """Readiness probe used by the frontend / load balancers."""
     uptime = (
