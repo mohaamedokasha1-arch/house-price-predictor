@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "React + TypeScript frontend for the House Price Prediction API (Phase 4)",
+  "description": "React + TypeScript frontend for the House Price Prediction API",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

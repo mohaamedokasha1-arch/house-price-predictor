@@ -1,11 +1,11 @@
 /**
- * api/predictionClient.ts
- * =======================
- * Thin axios wrapper around the FastAPI backend (Phase 3).
+ * Typed HTTP client for the FastAPI prediction service.
  *
- * The base URL is injected at build time from `VITE_API_BASE_URL`
- * (see `.env.example`); it falls back to http://localhost:8000 so the app
- * works out of the box with `uvicorn app.main:app --port 8000`.
+ * Production deployments must set VITE_API_BASE_URL in the frontend host
+ * (for example, https://house-price-predictor-api.onrender.com). When it is
+ * omitted the client uses the same-origin /api path, which is useful for local
+ * development through Vite's server-side proxy and for hosts with an API
+ * rewrite. The browser never falls back to localhost.
  */
 
 import axios, { AxiosError, type AxiosInstance } from "axios";
@@ -16,27 +16,23 @@ import type {
   PredictionResponse,
 } from "../types/prediction";
 
-/**
- * Resolve the API base URL:
- *  1. `VITE_API_BASE_URL` set to an absolute URL (e.g. http://localhost:8000)
- *     → used directly (spec default — requires the backend CORS allowlist).
- *  2. `VITE_API_BASE_URL` set to a same-origin path (e.g. "/api")
- *     → the Vite dev-server proxy forwards /api/* to the backend (no CORS,
- *     works inside sandboxed/preview environments).
- *  3. Unset → falls back to http://localhost:8000.
- */
 function resolveApiBaseUrl(): string {
-  const raw = (import.meta.env.VITE_API_BASE_URL ?? "").trim();
-  if (raw === "") {
-    return "http://localhost:8000";
-  }
-  return raw;
+  const configuredUrl = (import.meta.env.VITE_API_BASE_URL ?? "").trim();
+  const baseUrl = configuredUrl || "/api";
+
+  // Avoid axios producing a double slash when callers append /predict, etc.
+  return baseUrl === "/" ? "" : baseUrl.replace(/\/+$/, "");
 }
 
-/** Base URL of the backend API. */
-export const API_BASE_URL: string = resolveApiBaseUrl();
+/** Base URL selected at Vite build time. */
+export const API_BASE_URL = resolveApiBaseUrl();
 
-/** Shared axios instance with sane defaults. */
+/** Build a browser link (for example, the Swagger docs URL) from the API base. */
+export function apiUrl(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE_URL}${normalizedPath}`;
+}
+
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30_000,
@@ -46,10 +42,7 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
-/**
- * POST /predict — get the predicted house price for a property.
- * @throws ApiError with a human-readable message on failure.
- */
+/** POST /predict — get the estimated price for a property. */
 export async function predictPrice(request: PredictionRequest): Promise<PredictionResponse> {
   try {
     const { data } = await apiClient.post<PredictionResponse>("/predict", request);
@@ -59,9 +52,7 @@ export async function predictPrice(request: PredictionRequest): Promise<Predicti
   }
 }
 
-/**
- * GET /health — readiness probe (used to display model info on the home page).
- */
+/** GET /health — check that the API and model are ready. */
 export async function fetchHealth(): Promise<HealthResponse> {
   try {
     const { data } = await apiClient.get<HealthResponse>("/health");
@@ -100,18 +91,22 @@ export function getErrorMessage(error: unknown): string {
 }
 
 function describeAxiosError(error: AxiosError<ApiErrorBody>): string {
-  // No response received (backend down / CORS / network).
   if (!error.response) {
     return (
-      "Cannot reach the API at " +
-      API_BASE_URL +
-      ". Make sure the backend is running (uvicorn app.main:app --port 8000)."
+      `Cannot reach the prediction API at ${API_BASE_URL || "this origin"}. ` +
+      "Check VITE_API_BASE_URL and confirm that the backend deployment is healthy."
     );
   }
+
   const { status, data } = error.response;
+  if (status === 404 && API_BASE_URL === "/api") {
+    return (
+      "The same-origin /api endpoint is not configured. Set VITE_API_BASE_URL " +
+      "to the public HTTPS URL of the deployed FastAPI service and redeploy."
+    );
+  }
 
   if (status === 422 && data?.detail) {
-    // FastAPI validation errors: collect the field messages.
     if (typeof data.detail === "string") {
       return data.detail;
     }

@@ -1,17 +1,10 @@
-"""
-main.py
-=======
-FastAPI application entrypoint for the House Price Prediction microservice.
+"""FastAPI entrypoint for the house-price prediction service.
 
-* The fitted model pipeline (`models/house_price.pkl`) and its metadata JSONs
-  are loaded exactly ONCE at startup through the `lifespan` handler.
-* CORS is enabled for the Vite dev server (http://localhost:5173) plus the
-  preview server, so the React frontend can call the API from the browser.
-* Routers: `POST /predict`, `GET /health`, `GET /`.
+Local command (from ``backend/``):
 
-Run locally:
-    cd backend
-    uvicorn app.main:app --reload --port 8000
+    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+Production hosts should use the start command in ``render.yaml``.
 """
 
 from __future__ import annotations
@@ -32,7 +25,7 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Startup: load the trained model once. Shutdown: release it."""
+    """Load the model once at startup and release it at shutdown."""
     model_service.load()
     yield
     model_service.unload()
@@ -45,16 +38,15 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS — allow the React (Vite) dev server to call this API. The regex covers
-# workspace preview tunnels (https://<port>-<sandbox>.e2b.app) dynamically.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,          # http://localhost:5173 (+ preview)
-    allow_origin_regex=settings.cors_origin_regex,  # e.g. https://5173-<id>.e2b.app
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origins,
+    allow_origin_regex=settings.cors_origin_regex,
+    # The public prediction API has no cookie-based authentication. Keeping
+    # credentials disabled allows standards-compliant wildcard CORS.
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
 )
 
-# Routers
 app.include_router(prediction.router)

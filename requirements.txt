@@ -1,0 +1,2 @@
+# Root entrypoint for deployment platforms that auto-detect Python projects.
+-r backend/requirements.txt

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Base URL of the FastAPI backend, e.g. http://localhost:8000 */
+  /** Public HTTPS URL of the deployed FastAPI service (no trailing slash). */
   readonly VITE_API_BASE_URL?: string;
 }
 

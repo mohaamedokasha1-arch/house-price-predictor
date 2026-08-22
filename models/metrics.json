@@ -1,0 +1,22 @@
+{
+  "best_model": "Random Forest",
+  "mae": 1794769.21,
+  "rmse": 3040625.67,
+  "r2": 0.7978,
+  "n_train": 6854,
+  "n_test": 1714,
+  "n_total": 8568,
+  "trained_at": "2026-08-22 16:13 UTC",
+  "features": [
+    "location",
+    "size",
+    "furnishingstatus",
+    "total_sqft",
+    "carpet_sqft",
+    "floor_number",
+    "total_floors",
+    "bathrooms",
+    "balcony",
+    "car_parking"
+  ]
+}
