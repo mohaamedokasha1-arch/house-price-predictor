@@ -177,6 +177,28 @@ body {
   color: var(--danger);
 }
 
+.status-via {
+  opacity: 0.7;
+}
+
+.retry-button {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--danger, #c23b3b);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 3px 12px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.retry-button:hover {
+  color: #fff;
+  background: var(--danger, #c23b3b);
+}
+
 @keyframes pulse {
   0%,
   100% {
