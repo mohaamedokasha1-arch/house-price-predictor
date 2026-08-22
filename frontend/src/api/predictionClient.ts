@@ -6,6 +6,9 @@
  * omitted the client uses the same-origin /api path, which is useful for local
  * development through Vite's server-side proxy and for hosts with an API
  * rewrite. The browser never falls back to localhost.
+ *
+ * /predict is POST-only. Never use GET — FastAPI and the Vercel /api proxy
+ * both return 405 Method Not Allowed for GET /predict.
  */
 
 import axios, { AxiosError, type AxiosInstance } from "axios";
@@ -36,16 +39,23 @@ export function apiUrl(path: string): string {
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30_000,
+  // 301/302 after POST can be replayed as GET by HTTP clients — that 405s
+  // FastAPI's POST-only /predict. Do not follow redirects.
+  maxRedirects: 0,
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
   },
 });
 
-/** POST /predict — get the estimated price for a property. */
+/** POST /predict — get the estimated price for a property. Never GET. */
 export async function predictPrice(request: PredictionRequest): Promise<PredictionResponse> {
   try {
-    const { data } = await apiClient.post<PredictionResponse>("/predict", request);
+    const { data } = await apiClient.request<PredictionResponse>({
+      url: "/predict",
+      method: "POST",
+      data: request,
+    });
     return data;
   } catch (error) {
     throw new ApiError(getErrorMessage(error), error);
@@ -55,7 +65,10 @@ export async function predictPrice(request: PredictionRequest): Promise<Predicti
 /** GET /health — check that the API and model are ready. */
 export async function fetchHealth(): Promise<HealthResponse> {
   try {
-    const { data } = await apiClient.get<HealthResponse>("/health");
+    const { data } = await apiClient.request<HealthResponse>({
+      url: "/health",
+      method: "GET",
+    });
     return data;
   } catch (error) {
     throw new ApiError(getErrorMessage(error), error);
@@ -103,6 +116,15 @@ function describeAxiosError(error: AxiosError<ApiErrorBody>): string {
     return (
       "The same-origin /api endpoint is not configured. Set VITE_API_BASE_URL " +
       "to the public HTTPS URL of the deployed FastAPI service and redeploy."
+    );
+  }
+
+  if (status === 405) {
+    return (
+      "405 Method Not Allowed: the prediction endpoint only accepts POST. " +
+      "The form already sends POST /predict — this usually means a Vercel " +
+      "rewrite sent the request to a static file. Set API_BASE_URL on Vercel " +
+      "to the FastAPI origin and keep /api out of the SPA catch-all."
     );
   }
 

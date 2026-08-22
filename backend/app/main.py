@@ -36,6 +36,9 @@ app = FastAPI(
     version=settings.app_version,
     description=settings.app_description,
     lifespan=lifespan,
+    # Trailing-slash 307/301 redirects can be flattened to GET by some
+    # proxies (including certain Vercel rewrite paths) and then 405.
+    redirect_slashes=False,
 )
 
 app.add_middleware(
