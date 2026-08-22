@@ -3,7 +3,7 @@
 A deployable full-stack house-price prediction app:
 
 - **Frontend:** React + TypeScript + Vite (`frontend/`), deployed on Vercel
-- **API:** FastAPI + scikit-learn (`backend/`), deployed on Render
+- **API:** FastAPI + scikit-learn (`backend/`), deployed on Railway or Render
 - **Model:** committed deployment artifacts in `models/`
 
 The browser API endpoint is selected at build time with `VITE_API_BASE_URL`. No
@@ -29,7 +29,9 @@ same-origin `/api` path for local proxy/rewrite setups.
 │   ├── locations.json
 │   ├── metrics.json
 │   └── feature_columns.json
-├── render.yaml                # Render API deployment
+├── requirements.txt           # root Python auto-detection entrypoint
+├── railway.json               # Railway API deployment
+├── render.yaml                # Render API deployment alternative
 └── vercel.json                # Vercel frontend build + SPA routing
 ```
 
@@ -65,19 +67,31 @@ Vite proxies that path to the local API. To use another local API address, creat
 
 Deploy the backend first because its public URL is needed by the frontend build.
 
-### 1. Deploy FastAPI on Render
+### 1. Deploy FastAPI (use one option)
+
+#### Option A — existing Railway project (fastest)
+
+The repository includes `railway.json` and a root `requirements.txt`, so the
+already-connected Railway service can deploy without dashboard build commands.
+
+1. Merge/push the code to the branch watched by Railway.
+2. In the Railway service, keep **Root Directory** at the repository root.
+3. Redeploy the latest commit. Railway uses Railpack, starts Uvicorn on `$PORT`,
+   and checks `/health` before marking the release healthy.
+4. Generate/copy the service's public domain and verify
+   `https://YOUR-RAILWAY-DOMAIN/health` returns `"status": "healthy"`.
+
+#### Option B — Render Blueprint
 
 1. Open the Render dashboard and choose **New > Blueprint**.
 2. Connect `mohaamedokasha1-arch/house-price-predictor`.
-3. Render detects the root `render.yaml`; apply the `house-price-predictor-api`
-   service.
-4. Wait until this URL returns JSON with `"status": "healthy"`:
-   `https://YOUR-RENDER-SERVICE.onrender.com/health`.
-5. Copy the service's exact HTTPS base URL, without `/health` and without a
-   trailing slash.
+3. Apply the `house-price-predictor-api` service detected from `render.yaml`.
+4. Verify `https://YOUR-RENDER-SERVICE.onrender.com/health` returns
+   `"status": "healthy"`.
 
-The included start command binds Uvicorn to Render's `$PORT`, and the model paths
-are resolved from the repository instead of the current working directory.
+For either option, copy the API's exact HTTPS base URL without `/health` and
+without a trailing slash. Model paths are resolved from the repository instead
+of the current working directory.
 
 ### 2. Deploy React on Vercel
 
@@ -89,14 +103,14 @@ are resolved from the repository instead of the current working directory.
    **Development**:
 
    ```text
-   VITE_API_BASE_URL=https://YOUR-RENDER-SERVICE.onrender.com
+   VITE_API_BASE_URL=https://YOUR-PUBLIC-API-DOMAIN
    ```
 
 4. Click **Deploy**. If the project was already deployed before adding the
    variable, open **Deployments** and redeploy the latest commit.
 5. Open the Vercel site. The status strip should say **API online**, prediction
-   requests go to the Render HTTPS URL, and **API docs** opens that same deployed
-   backend's `/docs` page.
+   requests go to the configured HTTPS URL, and **API docs** opens that same
+   deployed backend's `/docs` page.
 
 `VITE_API_BASE_URL` is embedded by Vite during the build, so changing it in
 Vercel requires a redeploy. Do not set it to `localhost`, and do not include
@@ -106,7 +120,7 @@ Vercel requires a redeploy. Do not set it to `localhost`, and do not include
 
 The prediction API is public, has no cookies/authentication, and defaults to
 `CORS_ORIGINS=["*"]` so Vercel production and preview domains work immediately.
-To restrict it later, set this Render environment variable and redeploy:
+To restrict it later, set this environment variable on the API host and redeploy:
 
 ```text
 CORS_ORIGINS=["https://your-project.vercel.app"]
@@ -125,11 +139,11 @@ git commit -m "Configure production frontend and FastAPI deployment"
 git push origin main
 ```
 
-After the one-time Render and Vercel setup above, both platforms auto-deploy new
-commits from the connected production branch. Verify each release with:
+After the one-time API-host and Vercel setup above, both platforms auto-deploy
+new commits from the connected production branch. Verify each release with:
 
 ```text
-https://YOUR-RENDER-SERVICE.onrender.com/health
+https://YOUR-PUBLIC-API-DOMAIN/health
 https://YOUR-VERCEL-SITE.vercel.app
 ```
 

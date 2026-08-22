@@ -19,6 +19,7 @@ frontend/dist/
 dist/
 .vite/
 .vercel/
+.railway/
 
 # IDE / operating system
 .vscode/
