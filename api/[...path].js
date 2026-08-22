@@ -1,24 +1,44 @@
 /**
  * Same-origin Vercel proxy for the FastAPI service.
  *
- * The previous catch-all rewrite sent every path — including POST /predict —
- * to static index.html. Vercel then responds with 405 Method Not Allowed
- * because static files only accept GET/HEAD.
+ * The old catch-all rewrite sent every path — including POST /predict — to the
+ * static index.html. Vercel then responded with 405 Method Not Allowed because
+ * static files only accept GET/HEAD. This serverless function is the /api/*
+ * target instead: it forwards the original HTTP method (POST for /predict, GET
+ * for /health) and never follows redirects that would downgrade POST to GET.
  *
- * This function is the /api/* target. It forwards the original HTTP method
- * (POST for /predict, GET for /health) and never follows redirects that
- * would downgrade POST to GET.
+ * Configuration (Vercel → Settings → Environment Variables):
+ *   API_BASE_URL      (preferred) public HTTPS origin of the FastAPI service,
+ *                     e.g. https://house-price-predictor-api.onrender.com
+ *   VITE_API_BASE_URL (fallback)  used when API_BASE_URL is not set
  *
- * Set API_BASE_URL (preferred) or VITE_API_BASE_URL on the Vercel project
- * to the FastAPI origin, e.g. https://your-service.up.railway.app
+ * Common paste mistakes are auto-corrected: trailing slashes and stray
+ * /predict, /health, /docs or /api suffixes are stripped from the origin.
+ *
+ * NOTE: keep this file in sync with frontend/api/[...path].js — the copy exists
+ * so a Vercel project rooted at frontend/ deploys the exact same proxy.
  */
 
 const PREDICT_METHODS = new Set(["POST", "OPTIONS"]);
 const HEALTH_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const STRIP_SUFFIXES = ["/predict", "/health", "/docs", "/openapi.json", "/api"];
 
 function backendOrigin() {
   const raw = process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || "";
-  return raw.trim().replace(/\/+$/, "");
+  let origin = raw.trim();
+  if (!origin) return "";
+  origin = origin.replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(origin)) {
+    for (const suffix of STRIP_SUFFIXES) {
+      const pattern = new RegExp(`${suffix}/?$`, "i");
+      let previous;
+      do {
+        previous = origin;
+        origin = origin.replace(pattern, "");
+      } while (origin !== previous);
+    }
+  }
+  return origin;
 }
 
 function pathSegments(query) {
@@ -32,25 +52,21 @@ function pathSegments(query) {
 }
 
 function searchString(url) {
-  const qIndex = url.indexOf("?");
-  return qIndex === -1 ? "" : url.slice(qIndex);
+  const qIndex = String(url || "").indexOf("?");
+  return qIndex === -1 ? "" : String(url).slice(qIndex);
 }
 
-async function readUpstream(upstream) {
-  const text = await upstream.text();
-  const contentType = upstream.headers.get("content-type") || "application/json";
-  return { text, contentType, status: upstream.status, headers: upstream.headers };
+function serializeBody(body) {
+  if (body === undefined || body === null || body === "") return undefined;
+  if (typeof body === "string") return body;
+  if (Buffer.isBuffer(body)) return body;
+  return JSON.stringify(body);
 }
 
-function send(res, { status, contentType, text, headers }) {
-  res.status(status);
-  res.setHeader("Content-Type", contentType);
-  res.setHeader("Allow", "GET, POST, OPTIONS");
-  const allowOrigin = headers?.get?.("access-control-allow-origin");
-  if (allowOrigin) {
-    res.setHeader("Access-Control-Allow-Origin", allowOrigin);
-  }
-  res.send(text);
+function applyCors(res, upstreamHeaders) {
+  const allowOrigin =
+    upstreamHeaders?.get?.("access-control-allow-origin") || "*";
+  res.setHeader("Access-Control-Allow-Origin", allowOrigin);
 }
 
 export default async function handler(req, res) {
@@ -70,6 +86,7 @@ export default async function handler(req, res) {
   // Fail fast with a real 405 (and Allow header) instead of letting a
   // mis-routed GET /predict fall through to a static file.
   if (resource === "predict" && !PREDICT_METHODS.has(method)) {
+    applyCors(res);
     res.setHeader("Allow", "POST, OPTIONS");
     res.status(405).json({
       detail: `Method ${method} not allowed. POST JSON to /api/predict (or /predict).`,
@@ -77,6 +94,7 @@ export default async function handler(req, res) {
     return;
   }
   if (resource === "health" && !HEALTH_METHODS.has(method)) {
+    applyCors(res);
     res.setHeader("Allow", "GET, OPTIONS");
     res.status(405).json({
       detail: `Method ${method} not allowed. Use GET /api/health.`,
@@ -86,41 +104,52 @@ export default async function handler(req, res) {
 
   const origin = backendOrigin();
   if (!origin) {
+    applyCors(res);
     res.status(503).json({
       detail:
-        "Set API_BASE_URL on Vercel to the public HTTPS origin of the FastAPI service (no /predict suffix), then redeploy.",
+        "Set API_BASE_URL (or VITE_API_BASE_URL) on Vercel to the public HTTPS " +
+        "origin of the FastAPI service (no /predict suffix), then redeploy.",
     });
     return;
   }
 
-  const target = `${origin}/${segments.join("/")}${searchString(req.url || "")}`;
+  const target = `${origin}/${segments.join("/")}${searchString(req.url)}`;
   const headers = { Accept: "application/json" };
   const init = { method, headers, redirect: "manual" };
 
   if (method !== "GET" && method !== "HEAD") {
     headers["Content-Type"] = "application/json";
-    if (req.body !== undefined && req.body !== null && req.body !== "") {
-      init.body = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
-    }
+    const body = serializeBody(req.body);
+    if (body !== undefined) init.body = body;
   }
 
   try {
     let upstream = await fetch(target, init);
 
-    // Re-issue the SAME method against a slash redirect. Never let a 301/302
-    // turn POST /predict into GET /predict/ (that is a classic 405).
+    // Re-issue against a redirect location WITHOUT letting a 301/302 turn
+    // POST /predict into GET /predict/ (the classic 405). Per RFC 7231 only
+    // 303 changes the method (to GET); 307/308 must preserve it.
     if ([301, 302, 303, 307, 308].includes(upstream.status)) {
       const location = upstream.headers.get("location");
       if (location) {
-        const followMethod = upstream.status === 303 ? method : method;
+        const followMethod = upstream.status === 303 && method === "POST" ? "GET" : method;
         upstream = await fetch(location, { ...init, method: followMethod, redirect: "manual" });
       }
     }
 
-    send(res, await readUpstream(upstream));
+    const text = await upstream.text();
+    const contentType = upstream.headers.get("content-type") || "application/json";
+
+    applyCors(res, upstream.headers);
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Allow", "GET, POST, OPTIONS");
+    res.status(upstream.status).send(text);
   } catch (error) {
+    applyCors(res);
     res.status(502).json({
-      detail: `Could not reach FastAPI at ${origin}: ${error instanceof Error ? error.message : String(error)}`,
+      detail: `Could not reach FastAPI at ${origin}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
     });
   }
 }

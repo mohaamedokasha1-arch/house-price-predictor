@@ -6,9 +6,19 @@ A deployable full-stack house-price prediction app:
 - **API:** FastAPI + scikit-learn (`backend/`), deployed on Railway or Render
 - **Model:** committed deployment artifacts in `models/`
 
-The browser API endpoint is selected at build time with `VITE_API_BASE_URL`. No
-browser code falls back to `localhost`; when the variable is absent it uses the
-same-origin `/api` path for local proxy/rewrite setups.
+The browser API endpoint is resolved with a resilient fallback chain:
+
+1. `VITE_API_BASE_URL` (baked in at build time) — the absolute HTTPS URL of
+   the deployed FastAPI service. Pasting mistakes (a trailing `/predict`,
+   `/docs`, `/health` or trailing slash) are auto-corrected.
+2. Same-origin `/api` — a POST-preserving Vercel serverless proxy that reads
+   the `API_BASE_URL` env var **at request time** (no rebuild needed).
+
+The client probes each candidate via `GET /health`, pins the first one that
+answers, retries for ~40s while a free-tier backend cold-starts, fails over
+automatically if an endpoint dies mid-session, and offers a **Retry** button
+when everything is unreachable. The site therefore shows green as soon as
+*either* environment variable points at a healthy backend.
 
 ## Repository layout
 
@@ -20,9 +30,11 @@ same-origin `/api` path for local proxy/rewrite setups.
 │   ├── requirements-dev.txt   # test dependencies
 │   └── tests/
 ├── frontend/
+│   ├── api/[...path].js       # POST-preserving /api proxy (frontend-rooted Vercel projects)
 │   ├── src/
 │   ├── .env.example
 │   ├── package.json
+│   ├── vercel.json            # rewrites when the Vercel root is frontend/
 │   └── vite.config.ts
 ├── models/
 │   ├── house_price.pkl        # model loaded by the API
@@ -32,8 +44,9 @@ same-origin `/api` path for local proxy/rewrite setups.
 ├── requirements.txt           # root Python auto-detection entrypoint
 ├── railway.json               # Railway API deployment
 ├── render.yaml                # Render API deployment alternative
-├── api/                       # Vercel POST-preserving /api proxy
-└── vercel.json                # Vercel frontend build + SPA routing (API excluded)
+├── api/[...path].js           # POST-preserving /api proxy (repo-rooted Vercel projects)
+├── scripts/verify_deployment.sh  # post-deploy smoke test (API + site + proxy)
+└── vercel.json                # Vercel build config when the project root is the repo root
 ```
 
 ## Run locally
@@ -97,36 +110,69 @@ of the current working directory.
 ### 2. Deploy React on Vercel
 
 1. In Vercel choose **Add New > Project** and import the same GitHub repository.
-2. Leave **Root Directory** at the repository root (`.`). Do not select
-   `frontend/`; the root `vercel.json` already contains the correct monorepo
-   install, build, and output paths.
+2. **Root Directory** — both options work; pick one and keep it:
+   - **Repo root (`.`)** — recommended. The root `vercel.json` contains the
+     monorepo install/build/output commands, and the root `api/` folder deploys
+     the POST-preserving proxy.
+   - **`frontend/`** — also fine. Vercel auto-detects Vite, and
+     `frontend/vercel.json` + `frontend/api/[...path].js` provide the same
+     rewrites and proxy.
 3. Add these environment variables for **Production**, **Preview**, and
-   **Development**:
+   **Development** (either one alone unblocks the app; set both):
 
    ```text
    VITE_API_BASE_URL=https://YOUR-PUBLIC-API-DOMAIN
    API_BASE_URL=https://YOUR-PUBLIC-API-DOMAIN
    ```
 
-   `VITE_API_BASE_URL` is baked into the browser bundle. `API_BASE_URL` is used
-   by the Vercel `/api/*` proxy so `POST /predict` is forwarded to FastAPI
-   **as POST**. Do not point either variable at the Vercel frontend URL.
+   `VITE_API_BASE_URL` is baked into the browser bundle by Vite **at build
+   time** — changing it requires a redeploy. `API_BASE_URL` is read by the
+   Vercel `/api/*` proxy **at request time** so `POST /predict` is forwarded to
+   FastAPI **as POST**. Do not point either variable at the Vercel frontend
+   URL, and include only the origin — no `/predict`, `/docs`, or trailing
+   slash (pasting mistakes are auto-corrected, but start clean).
 
-4. Click **Deploy**. If the project was already deployed before adding the
-   variable, open **Deployments** and redeploy the latest commit.
-5. Open the Vercel site. The status strip should say **API online**, prediction
-   requests go to the configured HTTPS URL, and **API docs** opens that same
-   deployed backend's `/docs` page.
+4. Click **Deploy**. If the project already existed before adding the
+   variables, open **Deployments → ⋯ → Redeploy** so the new values are baked
+   into a fresh build.
+5. Verify the whole chain with one command:
 
-`VITE_API_BASE_URL` is embedded by Vite during the build, so changing it in
-Vercel requires a redeploy. Do not set it to `localhost`, and do not include
-`/predict`, `/docs`, or a trailing slash.
+   ```bash
+   bash scripts/verify_deployment.sh https://YOUR-PUBLIC-API-DOMAIN https://YOUR-SITE.vercel.app
+   ```
 
-The prediction route is **POST-only** (`POST /predict`). A previous Vercel
-catch-all rewrite sent every method, including form `POST`s, to static
-`index.html`, which is why the deployed form returned **405 Method Not Allowed**.
-`/api/*` is now a serverless proxy that preserves the request method; the SPA
-fallback no longer intercepts `/api`, `/predict`, or `/health`.
+6. Open the Vercel site. The status strip should say **API online** (hover/see
+   the `via …` suffix to learn which endpoint answered), prediction requests
+   succeed, and **API docs** opens the deployed backend's `/docs` page.
+
+#### How the "API offline" bugs were fixed
+
+- **405 Method Not Allowed** — the prediction route is **POST-only**
+  (`POST /predict`). The old Vercel catch-all rewrite sent every method,
+  including form `POST`s, to static `index.html`, so Vercel answered 405.
+  `/api/*` is now a serverless proxy that preserves the request method; the
+  SPA fallback no longer intercepts `/api`, `/predict`, or `/health`, and
+  `GET /predict` intentionally returns a proper 405.
+- **"API offline" despite a correct URL** — the health check is no longer a
+  single build-time-locked request. The client now (a) auto-corrects pasted
+  URL mistakes, (b) falls back from `VITE_API_BASE_URL` to the same-origin
+  `/api` proxy, (c) retries for ~40s while Render/Railway free tiers cold-start
+  (free dynos sleep after ~15 min idle — the *first* request after a sleep is
+  slow), (d) fails over mid-session if an endpoint dies, and (e) shows a
+  **Retry** button instead of a dead end.
+- **localhost** values are ignored on deployed sites (a browser on
+  `your-site.vercel.app` can never reach your laptop) and never cause a false
+  offline state.
+
+#### Troubleshooting: still seeing "API offline"?
+
+| Symptom | Fix |
+| --- | --- |
+| Offline with `via` never appearing | No endpoint answered. Check both env vars exist in Vercel for the **Production** environment, then **Redeploy** (a build without `VITE_API_BASE_URL` bakes in the fallback — which still works via `API_BASE_URL`). |
+| Backend URL itself fails | Open `https://YOUR-API/health` in a browser. Free-tier services sleep; the client retries ~40s, then press **Retry** once the service is warm. |
+| `/api/health` 503 through the site | The proxy works but `API_BASE_URL` (and `VITE_API_BASE_URL`) is unset on Vercel. Set it and redeploy. |
+| 405 on form submit | The request never reached the API — a rewrite served a static file. Confirm the deployment uses the `vercel.json` shipped here (root or `frontend/`) and that `/api/*` is excluded from the SPA catch-all. |
+| Changed env var, no effect | `VITE_API_BASE_URL` is build-time: **Deployments → ⋯ → Redeploy** after saving it. |
 
 ### Optional: restrict API CORS
 
@@ -147,17 +193,27 @@ For normal work on `main`:
 ```bash
 git status
 git add .
-git commit -m "Configure production frontend and FastAPI deployment"
+git commit -m "Fix frontend API connection and POST /predict deployment"
 git push origin main
+```
+
+Or use the safe one-command helper (refuses to commit secrets/`.env` files,
+supports token, GitHub CLI and SSH auth, and can create the repo if missing):
+
+```bash
+bash scripts/push_to_github.sh                      # pushes to the existing origin
+bash scripts/push_to_github.sh -r <owner>/<repo>    # HTTPS with GITHUB_TOKEN or gh
 ```
 
 After the one-time API-host and Vercel setup above, both platforms auto-deploy
 new commits from the connected production branch. Verify each release with:
 
-```text
-https://YOUR-PUBLIC-API-DOMAIN/health
-https://YOUR-VERCEL-SITE.vercel.app
+```bash
+bash scripts/verify_deployment.sh https://YOUR-PUBLIC-API-DOMAIN https://YOUR-VERCEL-SITE.vercel.app
 ```
+
+A green result plus the status strip saying **API online** on the site means
+the deployment is fully working.
 
 ## Verify before pushing
 
