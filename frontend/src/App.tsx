@@ -8,6 +8,7 @@
  */
 
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { apiUrl } from "./api/predictionClient";
 import HomePage from "./pages/HomePage";
 import ResultPage from "./pages/ResultPage";
 
@@ -21,7 +22,7 @@ export default function App() {
           </Link>
           <nav className="topnav">
             <Link to="/">Predict</Link>
-            <a href="http://localhost:8000/docs" target="_blank" rel="noreferrer">
+            <a href={apiUrl("/docs")} target="_blank" rel="noreferrer">
               API docs
             </a>
           </nav>

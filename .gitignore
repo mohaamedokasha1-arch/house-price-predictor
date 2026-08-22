@@ -1,0 +1,33 @@
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node / Vite
+node_modules/
+frontend/dist/
+dist/
+.vite/
+.vercel/
+
+# IDE / operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and local coverage
+*.log
+coverage/
+.coverage
+htmlcov/

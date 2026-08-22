@@ -51,6 +51,21 @@ def test_health_endpoint(client: TestClient) -> None:
     assert body["model"] in {"Random Forest", "Linear Regression"}
 
 
+def test_cors_preflight_allows_deployed_frontend(client: TestClient) -> None:
+    """A browser hosted on an HTTPS deployment can call the public API."""
+    response = client.options(
+        "/predict",
+        headers={
+            "Origin": "https://example.vercel.app",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert "POST" in response.headers["access-control-allow-methods"]
+
+
 def test_predict_valid_payload_returns_price(client: TestClient) -> None:
     """A valid request must return 200 with a positive predicted price."""
     response = client.post("/predict", json=VALID_PAYLOAD)

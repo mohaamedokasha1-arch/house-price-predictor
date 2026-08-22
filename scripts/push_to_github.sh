@@ -7,7 +7,7 @@
 #
 #   - Auto-initialises the repository (branch = main) if needed
 #   - Stages exactly what the project .gitignore allows (venv/, node_modules/,
-#     dist/, *.env, *.log, data/*.csv are EXCLUDED; models/*.pkl IS included)
+#     dist/, *.env, and *.log are excluded; deployment model artifacts included)
 #   - Fail-safe checks BEFORE any push:
 #       * refuses to commit .env files / secrets / private keys
 #       * refuses files > 100 MB (GitHub hard limit)
@@ -37,8 +37,8 @@
 set -euo pipefail
 
 # ------------------------------------------------------------------ defaults
-BRANCH="main"
-MESSAGE="Initial commit — House Price Prediction (ML web application)"
+BRANCH=""              # current branch by default; main for a new repository
+MESSAGE="Update House Price Predictor deployment configuration"
 AUTH="https"            # https | ssh | gh
 VISIBILITY="private"    # used only when creating the repo via `gh`
 REPO=""                 # <owner>/<repo>, full URL, or a local bare path (testing)
@@ -67,8 +67,8 @@ USAGE EXAMPLES
 
 OPTIONS
   -r, --repo REPO      GitHub "owner/repo", full https/ssh URL, or a local bare path
-  -b, --branch NAME    target branch (default: main)
-  -m, --message MSG    commit message (default: "Initial commit — House Price Prediction …")
+  -b, --branch NAME    target branch (default: current branch; main if new)
+  -m, --message MSG    commit message
   -a, --auth MODE      https | ssh | gh (default: https)
       --public / --private   visibility if the repo is created via `gh` (default: private)
       --force           allow force-push with --force-with-lease (DANGEROUS)
@@ -131,9 +131,16 @@ log "project root: $ROOT"
 require_cmd git
 [[ -d .git ]] || { log "no repository yet — initialising git…"; git init -q; }
 
-# ---------------------------------------------------- ensure branch is `main`
+# Use the checked-out branch unless the caller explicitly passed --branch.
+# A repository without a commit starts on main.
+if [[ -z "$BRANCH" ]]; then
+  BRANCH="$(git branch --show-current 2>/dev/null || true)"
+  [[ -n "$BRANCH" ]] || BRANCH="main"
+fi
+
+# -------------------------------------------------------- ensure target branch
 if ! git rev-parse --quiet --verify HEAD >/dev/null 2>&1; then
-  # unborn HEAD (no commits yet) — rename the branch by pointing HEAD at it
+  # Unborn HEAD: point it at the requested/default branch.
   git symbolic-ref HEAD "refs/heads/${BRANCH}"
 elif [[ "$(git branch --show-current)" != "$BRANCH" ]]; then
   git branch -M "$BRANCH"
@@ -252,7 +259,7 @@ $(echo "$FOUND_FORBIDDEN" | sed 's/^/    /')
 Remove them from tracking (git rm --cached …) or delete them, then retry.
 (.env.example is allowed and is a templated, secrets-free file.)"
 fi
-for pattern in '(^|/)node_modules/' '(^|/)venv/' '(^|/)\.venv/' '(^|/)dist/' '^data/.*\.csv$'; do
+for pattern in '(^|/)node_modules/' '(^|/)venv/' '(^|/)\.venv/' '(^|/)dist/'; do
   HITS="$(printf '%s\n' "$STAGED" | grep -E "$pattern" || true)"
   [[ -n "$HITS" ]] && die "REFUSING TO PUSH — paths ignored by .gitignore got staged:
 $(echo "$HITS" | sed 's/^/    /')

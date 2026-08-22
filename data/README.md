@@ -1,8 +1,8 @@
 # `data/` — raw dataset
 
-`house_prices.csv` contains the raw Indian housing listings used for training.
-It is **git-ignored** (`data/*.csv`) because datasets are large and often
-licensed separately — this file explains how to get it back.
+`house_prices.csv` contains the reproducible sample of Indian housing listings
+used to train the model shipped with this project. It is small enough to remain
+in this repository, so a fresh clone can retrain the deployment artifact.
 
 ## Required schema
 
